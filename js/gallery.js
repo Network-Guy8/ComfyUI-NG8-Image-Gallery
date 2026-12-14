@@ -576,6 +576,45 @@ function build(node) {
         refresh();
     },200);
 }
+// Vantage V1 passes the entire relative path as filename. ComfyUI's view
+// endpoint expects the directory separately. Only touch this widget's images.
+const observedPreviews = new WeakSet();
+function watchVantagePreviews(node) {
+    const el = node.widgets?.find(w => w.name === "Gallery" || w.type === "html_gallery")?.element;
+    if (!el?.querySelectorAll || observedPreviews.has(el)) return;
+    observedPreviews.add(el);
+    function repair(img) {
+        const src = img.getAttribute("src");
+        if (!src) return;
+        let url;
+        try { url = new URL(src, document.baseURI); } catch { return; }
+        const params = url.searchParams;
+        if (url.origin !== location.origin || !url.pathname.endsWith("/api/view") ||
+            params.get("type") !== "input" || params.get("subfolder")) return;
+        const path = (params.get("filename") || "").replaceAll("\\", "/");
+        const parts = path.split("/");
+        if (parts.length < 2 || parts.some(p => !p || p === "." || p === "..")) return;
+        params.set("filename", parts.pop());
+        params.set("subfolder", parts.join("/"));
+        img.src = api.apiURL("/view?" + params.toString());
+    }
+    function visit(child) {
+        if (child.nodeName === "IMG") repair(child);
+        else child.querySelectorAll?.("img").forEach(repair);
+    }
+    const observer = new MutationObserver(records => {
+        for (const record of records) {
+            if (record.type === "attributes") visit(record.target);
+            else record.addedNodes.forEach(visit);
+        }
+    });
+    observer.observe(el, {childList:true, subtree:true, attributes:true, attributeFilter:["src"]});
+    visit(el);
+}
+
 app.registerExtension({name:"NG8.ImageGallery",nodeCreated(node){
+    if (kind(node) === "VantageMultiImageLoader") {
+        setTimeout(() => watchVantagePreviews(node), 0);
+    }
     if(node.comfyClass==="NG8ImageGallery") build(node);
 }});
