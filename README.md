@@ -1,4 +1,4 @@
-# NG8 Image Gallery 1.3.0
+# NG8 Image Gallery 1.3.1
 
 Browse the images you already uploaded, organize character references, and
 send an ordered selection to [Vantage Multiple Image Loader](https://github.com/vantagewithai/Vantage-Nodes)
@@ -28,7 +28,7 @@ are needed on a standard ComfyUI installation.
 Double-click the canvas and search for NG8 Image Gallery. Place it beside
 Vantage Multiple Image Loader in the same graph. Leave it unconnected.
 This version targets the original VantageMultiImageLoader with the
-image_paths widget, as used in NG8 MiniMax H3 R2V. V2 is unverified.
+image_paths widget, as used in NG8 MiniMax H3 R2V. V2 and compatible single-image loaders are also supported.
 
 - Drag a thumbnail onto the loader gallery. To send several, click them in
   reference order and drag any numbered image. Alternatively pick a loader
@@ -101,3 +101,7 @@ Run `python tests/test_gallery.py` with Pillow and aiohttp installed.
 The tests use disposable images in a temporary directory.
 
 MIT licensed. See [LICENSE](LICENSE).
+
+## Changes in 1.3.1
+
+Drag one image onto Optional Image Loader (Auto Resize) 1.0.1 or standard Load Image. Add ordered selections to Vantage V1 or V2. V2 checks available slots. Update loaders can relink supported nodes after a move or rename.

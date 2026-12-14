@@ -2,17 +2,54 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
 const key = "ng8.gallery.stars.v1";
-const targets = graph => (graph?._nodes || []).filter(n => n.comfyClass === "VantageMultiImageLoader" || n.type === "VantageMultiImageLoader");
+const kind = n => n?.comfyClass || n?.type || "";
+const vantage = n => /^VantageMultiImageLoader(V2)?$/.test(kind(n));
+
+function imageWidget(n) {
+    if(!n || vantage(n)) return;
+    const w=n.widgets?.find(w=>["image","image_file","image_path","filename"].includes(w.name)
+        && typeof w.value==="string" && !n.inputs?.some(i=>i.name===w.name && i.link!=null));
+    if(!w) return;
+    if(kind(n)==="LoadImage" || kind(n)==="OptionalLoadLastFrame" || /^(NG8)?(OptionalImageLoader|LoadImageOptional|OptionalLoadImage)$/i.test(kind(n).replace(/[ _-]/g,""))) return w;
+    if(n.outputs?.some(o=>o.type==="IMAGE") && w.name==="image" &&
+        (w.options?.image_upload || n.widgets.some(x=>x.type==="button" && /upload.*image|choose.*file/i.test(x.name)))) return w;
+}
+const targets = graph => (graph?._nodes || []).filter(n=>vantage(n)||imageWidget(n));
+function setImage(n,w,path) {
+    if(kind(n)==="OptionalLoadLastFrame" && !/\.(png|jpe?g|webp|bmp|tiff?)$/i.test(path))
+        throw Error("Auto Resize accepts PNG, JPEG, WebP, BMP and TIFF.");
+    const values=w.options?.values;
+    if(Array.isArray(values) && !values.includes(path)) w.options.values=[...values,path];
+    w.value=path;
+    w.callback?.call(w,path,app.canvas,n);
+    if(kind(n)==="LoadImage" || kind(n)==="OptionalLoadLastFrame") {
+        const i=path.lastIndexOf("/");
+        const image=new Image();
+        image.onload=()=>{
+            if(w.value!==path) return;
+            n.imgs=[image];
+            n.setDirtyCanvas?.(true,true);
+        };
+        image.src=api.apiURL("/view?"+new URLSearchParams({type:"input",filename:path.slice(i+1),subfolder:i<0?"":path.slice(0,i)}));
+    }
+    n.setDirtyCanvas?.(true,true);
+}
 let drag;
 function locate(e) {
     const nodes = targets(drag?.node.graph);
     const path = e.composedPath();
     const direct = nodes.find(n => n.widgets?.some(w => w.element && path.includes(w.element)));
     if (direct) return direct;
+    const wrapper=path.find(el=>el.dataset?.nodeId!=null);
+    if(wrapper) return nodes.find(n=>String(n.id)===wrapper.dataset.nodeId);
     const canvas = app.canvas;
     if (!path.includes(canvas?.canvas)) return;
     const pt = canvas.convertEventToCanvasOffset?.(e);
-    if (pt) return nodes.find(n => n.isPointInside?.(...pt));
+    if (pt) {
+        const top=drag.node.graph.getNodeOnPos?.(pt[0],pt[1]);
+        if(top) return nodes.includes(top)?top:undefined;
+        return [...nodes].reverse().find(n=>n.isPointInside?.(pt[0],pt[1]));
+    }
 }
 for (const event of ["dragover","drop"]) {
     window.addEventListener(event, e => {
@@ -71,7 +108,7 @@ function build(node) {
     <section><select id="folder"></select><select id="sort"><option>Newest</option><option>Oldest</option><option>A-Z</option></select><input id="size" type="range" min="84" max="220" value="120" title="Thumbnail size"></section>
     <div id="tools"><section><button id="upload">Upload</button><input type="file" accept="image/*" multiple hidden id="pick"><button id="new">+ Folder</button><button id="renameFolder">Rename folder</button><button id="rename">Rename file</button></section>
     <section id="chips" title="Drop images onto a folder"></section>
-    <section><select id="dest"></select><button id="transfer">Move selected</button><label title="Update Vantage image paths in this graph"><input type="checkbox" id="sync" checked>Update Vantage</label></section></div>
+    <section><select id="dest"></select><button id="transfer">Move selected</button><label title="Update loaders image paths in this graph"><input type="checkbox" id="sync" checked>Update loaders</label></section></div>
     <section id="cleanup"><button id="all">Select all</button><button id="safe">All except &#9733;</button><button id="dupes">Duplicates</button><button id="extras" hidden>Select extras</button><button id="empty" hidden>Empty trash</button></section>
     <small id="storage"></small>
     <div id="grid"></div><small id="info"></small>
@@ -85,18 +122,40 @@ function build(node) {
     function loaders() {
         const old = $("target").value;
         const options = targets(node.graph).map(n => new Option("#"+n.id+" "+n.title,n.id));
-        $("target").replaceChildren(...(options.length ? options : [new Option("No Vantage loader","")]));
+        $("target").replaceChildren(...(options.length ? options : [new Option("No compatible loader","")]));
         if (options.some(o => o.value === old)) $("target").value = old;
     }
     function send(n, paths) {
+        if(!paths.length) return msg("Select one or more images first.");
+        const single=imageWidget(n);
+        if(single) {
+            if(paths.length!==1) return msg("This loader accepts one image. Select just one.");
+            const graph=node.graph;
+            graph.beforeChange?.();
+            try {
+                setImage(n,single,paths[0]);
+                graph.change?.();selected.clear();mark();
+                msg("Loaded "+paths.length+" image(s) into #"+n.id);
+            } catch(err) {console.error(err);msg(err.message);}
+            finally {graph.afterChange?.();}
+            return;
+        }
         const w = n?.widgets?.find(w => w.name === "image_paths");
-        if (!w) return msg("Drop on a Vantage Multiple Image Loader or select one below.");
-        if (!paths.length) return msg("Select one or more images first.");
+        if (!w) return msg("Drop on a supported loader or choose one below.");
+
         const old = String(w.value || "").split("\n").filter(Boolean);
         const used = new Set(old.map(p=>p.replace(/^[01]\|/,"").replaceAll("\\","/")));
         const added = paths.filter(p => !used.has(p));
         if(added.some(p=>p.includes(","))) return msg("Rename files or folders with commas before adding to Vantage.");
         if (!added.length) return msg("Already in this loader.");
+        if(kind(n)==="VantageMultiImageLoaderV2") {
+            const max=Number(n.widgets.find(w=>w.name==="max_images")?.value||10);
+            const bg=n.inputs?.find(i=>i.name==="background");
+            const source=bg?.link!=null?n.getInputNode?.(n.inputs.indexOf(bg)):null;
+            const reserved=bg?.link!=null && ![2,4].includes(source?.mode)?1:0;
+            const left=Math.max(0,max-old.length-reserved);
+            if(added.length>left) return msg("Vantage V2 has "+left+" free slot(s). Increase max_images or select fewer.");
+        }
         const value = old.concat(added).join("\n");
         const graph = node.graph;
         graph.beforeChange?.();
@@ -312,10 +371,22 @@ function build(node) {
         let count=0, failed=0;
         const graph=node.graph;
         for(const loader of targets(graph)) {
+            const single=imageWidget(loader);
+            if(single) {
+                const old=single.value.replaceAll("\\","/");
+                const next=remap(old);
+                if(next!==old) {
+                    graph.beforeChange?.();
+                    try {setImage(loader,single,next);graph.change?.();count++;}
+                    catch(err){console.error(err);failed++;}
+                    finally {graph.afterChange?.();}
+                }
+                continue;
+            }
             const w=loader.widgets?.find(w=>w.name==="image_paths");
             if(!w) continue;
             const before=String(w.value||"");
-            const value=before.split(/([\n,])/).map(part=>{
+            const value=before.split(kind(loader)==="VantageMultiImageLoaderV2"?/(\n)/:/([\n,])/).map(part=>{
                 const m=part.match(/^(\s*(?:[01]\|)?)(.*?)(\s*)$/);
                 if(!m) return part;
                 const old=m[2].replaceAll("\\","/"), next=remap(old);
