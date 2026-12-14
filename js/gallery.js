@@ -68,7 +68,7 @@ for (const event of ["dragover","drop"]) {
         else {
             const active = drag;
             drag = null;
-            active.send(n, active.paths);
+            active.applyImagesToLoader(n, active.paths);
         }
     }, true);
 }
@@ -125,7 +125,7 @@ function build(node) {
         $("target").replaceChildren(...(options.length ? options : [new Option("No compatible loader","")]));
         if (options.some(o => o.value === old)) $("target").value = old;
     }
-    function send(n, paths) {
+    function applyImagesToLoader(n, paths) {
         if(!paths.length) return msg("Select one or more images first.");
         const single=imageWidget(n);
         if(single) {
@@ -313,7 +313,7 @@ function build(node) {
                 const paths = selected.has(p) ? [...selected] : [p];
                 e.dataTransfer.setData("application/x-ng8-gallery","images");
                 e.dataTransfer.effectAllowed = "copyMove";
-                drag = {node,paths,send};
+                drag = {node,paths,applyImagesToLoader};
             };
             frag.append(el);
         }
@@ -534,7 +534,7 @@ function build(node) {
     $("clear").onclick = () => {selected.clear();anchor=null;mark();};
     $("reload").onclick = refresh;
     $("target").onpointerdown = loaders;
-    $("add").onclick = () => {loaders();send(targets(node.graph).find(n=>String(n.id)===$("target").value),[...selected]);};
+    $("add").onclick = () => {loaders();applyImagesToLoader(targets(node.graph).find(n=>String(n.id)===$("target").value),[...selected]);};
     for (const name of ["pointerdown","mousedown","keydown","wheel","dragstart"]) host.addEventListener(name,e=>e.stopPropagation());
     const widget = node.addDOMWidget("Gallery","ng8_gallery",host,{serialize:false,hideOnZoom:false});
     const tile = () => Number($("size").value);

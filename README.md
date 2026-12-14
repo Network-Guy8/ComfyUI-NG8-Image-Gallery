@@ -1,4 +1,4 @@
-# NG8 Image Gallery 1.3.2
+# NG8 Image Gallery 1.3.3
 
 Browse the images you already uploaded, organize character references, and
 send an ordered selection to [Vantage Multiple Image Loader](https://github.com/vantagewithai/Vantage-Nodes)
@@ -105,6 +105,10 @@ MIT licensed. See [LICENSE](LICENSE).
 ## Changes in 1.3.1
 
 Drag one image onto Optional Image Loader (Auto Resize) 1.0.1 or standard Load Image. Add ordered selections to Vantage V1 or V2. V2 checks available slots. Update loaders can relink supported nodes after a move or rename.
+
+## Changes in 1.3.3
+
+- Clarified local drag-and-drop callback naming. No functional changes.
 
 ## Changes in 1.3.2
 
